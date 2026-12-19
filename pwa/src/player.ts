@@ -1,5 +1,6 @@
 import { PhantomConnection } from './conn';
 import { TrackItem } from './protocol';
+import { t } from './i18n';
 
 export function formatTime(ms: number): string {
   if (!ms || ms < 0 || isNaN(ms)) return '0:00';
@@ -18,16 +19,26 @@ export function formatTime(ms: number): string {
   }
 }
 
+export function formatMediaProgress(posSec: number, durSec: number): string {
+  const posMs = posSec > 0 && isFinite(posSec) ? posSec * 1000 : 0;
+  const durMs = durSec > 0 && isFinite(durSec) ? durSec * 1000 : 0;
+  return `${formatTime(posMs)} / ${formatTime(durMs)}`;
+}
+
 export class PlayerPanel {
   private container: HTMLElement;
+  private headerRow: HTMLElement;
   private titleEl: HTMLElement;
   private playPauseBtn: HTMLButtonElement;
   private back10Btn: HTMLButtonElement;
   private fwd10Btn: HTMLButtonElement;
+  private fullscreenBtn: HTMLButtonElement;
   private closeBtn: HTMLButtonElement;
   private progressBar: HTMLInputElement;
   private timeText: HTMLElement;
+  private volRow: HTMLElement;
   private conn: PhantomConnection;
+  private mode: 'none' | 'native' | 'page' = 'none';
 
   // Track selectors (T43)
   private tracksContainer: HTMLElement;
@@ -89,6 +100,7 @@ export class PlayerPanel {
 
     // Header row: Title + Close button
     const headerRow = document.createElement('div');
+    this.headerRow = headerRow;
     headerRow.style.display = 'flex';
     headerRow.style.alignItems = 'center';
     headerRow.style.justifyContent = 'space-between';
@@ -197,14 +209,20 @@ export class PlayerPanel {
     this.back10Btn = document.createElement('button');
     this.back10Btn.id = 'player-btn-back10';
     this.back10Btn.textContent = '-10s';
+    this.back10Btn.title = t().rewind10;
     this.styleSmallButton(this.back10Btn);
     this.back10Btn.onclick = () => {
+      if (this.mode === 'page') {
+        this.conn.sendJson({ t: 'page_media_cmd', a: 'seek', ms: -10000 });
+        return;
+      }
       const target = Math.max(0, this.currentPos - 10000);
       this.conn.sendJson({ t: 'player_cmd', a: 'seek', ms: target });
     };
 
     this.playPauseBtn = document.createElement('button');
     this.playPauseBtn.id = 'player-btn-playpause';
+    this.playPauseBtn.title = t().playPause;
     this.playPauseBtn.innerHTML = this.getPlayIcon();
     this.playPauseBtn.style.width = '52px';
     this.playPauseBtn.style.height = '52px';
@@ -217,26 +235,47 @@ export class PlayerPanel {
     this.playPauseBtn.style.justifyContent = 'center';
     this.playPauseBtn.style.cursor = 'pointer';
     this.playPauseBtn.onclick = () => {
+      if (this.mode === 'page') {
+        this.conn.sendJson({ t: 'page_media_cmd', a: 'toggle' });
+        return;
+      }
       this.conn.sendJson({ t: 'player_cmd', a: this.isPlaying ? 'pause' : 'play' });
     };
 
     this.fwd10Btn = document.createElement('button');
     this.fwd10Btn.id = 'player-btn-fwd10';
     this.fwd10Btn.textContent = '+10s';
+    this.fwd10Btn.title = t().forward10;
     this.styleSmallButton(this.fwd10Btn);
     this.fwd10Btn.onclick = () => {
+      if (this.mode === 'page') {
+        this.conn.sendJson({ t: 'page_media_cmd', a: 'seek', ms: 10000 });
+        return;
+      }
       const maxDur = this.currentDur > 0 ? this.currentDur : LongMaxOrSafe();
       const target = Math.min(maxDur, this.currentPos + 10000);
       this.conn.sendJson({ t: 'player_cmd', a: 'seek', ms: target });
     };
 
+    this.fullscreenBtn = document.createElement('button');
+    this.fullscreenBtn.id = 'player-btn-fullscreen';
+    this.fullscreenBtn.textContent = '⛶';
+    this.fullscreenBtn.title = t().fullscreen;
+    this.styleSmallButton(this.fullscreenBtn);
+    this.fullscreenBtn.style.display = 'none';
+    this.fullscreenBtn.onclick = () => {
+      this.conn.sendJson({ t: 'page_media_cmd', a: 'fullscreen' });
+    };
+
     controlsRow.appendChild(this.back10Btn);
     controlsRow.appendChild(this.playPauseBtn);
     controlsRow.appendChild(this.fwd10Btn);
+    controlsRow.appendChild(this.fullscreenBtn);
     this.container.appendChild(controlsRow);
 
     // Volume Controls Row in PlayerPanel (T45)
     const volRow = document.createElement('div');
+    this.volRow = volRow;
     volRow.id = 'player-vol-row';
     volRow.style.display = 'flex';
     volRow.style.alignItems = 'center';
@@ -374,6 +413,8 @@ export class PlayerPanel {
     };
   }) {
     if (!msg.on) {
+      if (this.mode === 'page') return;
+      this.mode = 'none';
       this.container.style.display = 'none';
       this.hideResumeButton();
       this.lastResumeTarget = null;
@@ -382,6 +423,14 @@ export class PlayerPanel {
       return;
     }
 
+    this.mode = 'native';
+    this.headerRow.style.display = 'flex';
+    this.progressBar.style.display = 'block';
+    this.volRow.style.display = 'flex';
+    this.fullscreenBtn.style.display = 'none';
+    this.back10Btn.textContent = '-10s';
+    this.fwd10Btn.textContent = '+10s';
+    this.timeText.style.textAlign = 'right';
     this.container.style.display = 'flex';
     this.onVisibilityChange?.(true);
     this.isPlaying = !!msg.playing;
@@ -459,6 +508,37 @@ export class PlayerPanel {
       }
 
       this.tracksContainer.style.display = hasAnyTracks ? 'flex' : 'none';
+    }
+  }
+
+  public updatePageMedia(msg: { playing?: boolean; pos?: number; dur?: number; none?: boolean }) {
+    if (this.mode === 'native') return;
+    if (msg.none) {
+      this.hidePageMedia();
+      return;
+    }
+    this.mode = 'page';
+    this.headerRow.style.display = 'none';
+    this.hideResumeButton();
+    this.progressBar.style.display = 'none';
+    this.volRow.style.display = 'none';
+    this.tracksContainer.style.display = 'none';
+    this.fullscreenBtn.style.display = 'flex';
+    this.back10Btn.textContent = '⏮ 10';
+    this.fwd10Btn.textContent = '10 ⏭';
+    this.timeText.style.textAlign = 'center';
+    this.container.style.display = 'flex';
+    this.isPlaying = !!msg.playing;
+    this.playPauseBtn.innerHTML = this.isPlaying ? this.getPauseIcon() : this.getPlayIcon();
+    const pos = typeof msg.pos === 'number' ? msg.pos : 0;
+    const dur = typeof msg.dur === 'number' ? msg.dur : 0;
+    this.timeText.textContent = formatMediaProgress(pos, dur);
+  }
+
+  public hidePageMedia() {
+    if (this.mode === 'page') {
+      this.mode = 'none';
+      this.container.style.display = 'none';
     }
   }
 

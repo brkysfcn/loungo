@@ -171,4 +171,25 @@ class ProtocolTest {
         assertTrue(buildErr("code", "msg").contains("\"t\":\"err\""))
         assertTrue(buildPong().contains("\"t\":\"pong\""))
     }
+
+    @org.junit.Test fun parsesHomeAndRestart() {
+        org.junit.Assert.assertEquals(JsonIn.Home, parseJson("""{"t":"home"}"""))
+        org.junit.Assert.assertEquals(JsonIn.Restart, parseJson("""{"t":"restart"}"""))
+    }
+
+    @org.junit.Test fun parsesPageMediaCmd() {
+        val toggle = parseJson("""{"t":"page_media_cmd","a":"toggle"}""") as JsonIn.PageMediaCmd
+        assertEquals("toggle", toggle.a)
+        assertNull(toggle.ms)
+
+        val seek = parseJson("""{"t":"page_media_cmd","a":"seek","ms":-10000}""") as JsonIn.PageMediaCmd
+        assertEquals("seek", seek.a)
+        assertEquals(-10000L, seek.ms)
+
+        val fs = parseJson("""{"t":"page_media_cmd","a":"fullscreen"}""") as JsonIn.PageMediaCmd
+        assertEquals("fullscreen", fs.a)
+
+        assertNull(parseJson("""{"t":"page_media_cmd","a":"eval"}"""))
+        assertNull(parseJson("""{"t":"page_media_cmd"}"""))
+    }
 }

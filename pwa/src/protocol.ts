@@ -20,6 +20,7 @@ export type In =
   | { t: 'popup_gone'; id: string; reason: string }
   | { t: 'fullscreen'; on: boolean }
   | { t: 'media'; url: string; kind: string; subs?: SubtitleItem[] }
+  | { t: 'page_media'; playing?: boolean; pos?: number; dur?: number; none?: boolean }
   | {
       t: 'player';
       on: boolean;
@@ -61,6 +62,7 @@ export type Out =
   | { t: 'popup'; id: string; action: string }
   | { t: 'media_open'; url: string }
   | { t: 'player_cmd'; a: 'play' | 'pause' | 'seek' | 'close' | 'track'; ms?: number; type?: 'audio' | 'text' | 'video'; id?: string }
+  | { t: 'page_media_cmd'; a: 'toggle' | 'seek' | 'fullscreen'; ms?: number }
   | { t: 'vol'; a: 'up' | 'down' | 'mute' }
   | { t: 'pointer'; x: number; y: number }
   | { t: 'diag'; rtt?: { p50: number; p95: number; max: number; lost: number }; view?: { dpr: number; innerW: number; innerH: number; screenW: number; screenH: number; vvScale: number; vvW: number; vvH: number; standalone: boolean } }
@@ -69,6 +71,8 @@ export type Out =
   | { t: 'reset_pair' }
   | { t: 'get_logs' }
   | { t: 'clear_data' }
+  | { t: 'home' }
+  | { t: 'restart' }
   | { t: 'lite'; mode: 'auto' | 'on' | 'off' }
   | { t: 'ping' };
 
@@ -137,6 +141,7 @@ export function parseIn(s: string): In | null {
       case 'popup_gone':
       case 'fullscreen':
       case 'media':
+      case 'page_media':
       case 'player':
       case 'err':
       case 'logs':

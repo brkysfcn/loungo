@@ -94,7 +94,7 @@ jobs:
           {
             echo
             echo "### Install"
-            echo "\`$APK\` (Android TV 12+, ARM): \`adb install -r $APK\`. Updates 0.9.x in place; pairing and favorites are kept."
+            echo "\`$APK\` (Android TV 9+, ARM): \`adb install -r $APK\`. Updates 0.9.x in place; pairing and favorites are kept."
             echo
             echo "SHA-256: \`$SHA\`"
           } >> notes.md

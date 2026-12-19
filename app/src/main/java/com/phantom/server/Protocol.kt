@@ -62,6 +62,7 @@ sealed interface JsonIn {
     data class Popup(val id: String, val action: String) : JsonIn
     data class MediaOpen(val url: String) : JsonIn
     data class PlayerCmd(val a: String, val ms: Long? = null, val type: String? = null, val id: String? = null) : JsonIn
+    data class PageMediaCmd(val a: String, val ms: Long? = null) : JsonIn
     data class Vol(val a: String) : JsonIn
     data class Pointer(val x: Double, val y: Double) : JsonIn
     data class Diag(val rtt: JSONObject? = null, val view: JSONObject? = null) : JsonIn
@@ -72,6 +73,8 @@ sealed interface JsonIn {
     object Ping : JsonIn
     object GetLogs : JsonIn
     object ClearData : JsonIn
+    object Home : JsonIn
+    object Restart : JsonIn
 }
 
 fun parseJson(s: String): JsonIn? {
@@ -143,6 +146,12 @@ fun parseJson(s: String): JsonIn? {
                 if (a.isEmpty()) return null
                 JsonIn.PlayerCmd(a, ms, type, id)
             }
+            "page_media_cmd" -> {
+                val a = json.optString("a")
+                if (a != "toggle" && a != "seek" && a != "fullscreen") return null
+                val ms = if (json.has("ms") && !json.isNull("ms")) json.optLong("ms") else null
+                JsonIn.PageMediaCmd(a, ms)
+            }
             "vol" -> {
                 val a = json.optString("a")
                 if (a == "up" || a == "down" || a == "mute") {
@@ -174,6 +183,8 @@ fun parseJson(s: String): JsonIn? {
             "ping" -> JsonIn.Ping
             "get_logs" -> JsonIn.GetLogs
             "clear_data" -> JsonIn.ClearData
+            "home" -> JsonIn.Home
+            "restart" -> JsonIn.Restart
             else -> null
         }
     } catch (e: Exception) {

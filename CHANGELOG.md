@@ -4,6 +4,19 @@ All notable changes to this project. Dates are when the change reached the TV.
 
 ## [Unreleased]
 
+## [0.9.13] - 2026-12-20
+
+### Added
+- TV control bar at the top of the screen: back, forward, reload, home, address and menu, clicked with the cursor.
+- Phone remote controls for videos playing in the page (play/pause, ±10 s, full screen).
+- Voice search button on the phone remote (Android: speech recognition; iPhone: keyboard dictation hint).
+- Home button on the phone remote and "Restart the TV app" in settings, for when a page or the player gets stuck.
+
+### Fixed
+- Back no longer seems to do nothing on pages whose players add history entries with the same address.
+- The phone's video strip no longer stays on screen after leaving the page.
+- Phone remote: no deprecated status/navigation bar colour calls (Android 15).
+
 ## [0.9.12] - 2026-11-18
 
 ### Added

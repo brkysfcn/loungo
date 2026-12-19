@@ -72,6 +72,7 @@
     <string name="pair_deny">Deny</string>
     <string name="remote_searching">Looking for a TV running Loungo on this network…</string>
     <string name="remote_hint">Is Loungo open on the TV? Are you on the same Wi-Fi?</string>
+    <string name="remote_voice_unavailable">Speech recognition is not available on this phone. Use the keyboard microphone instead.</string>
     <string name="remote_found">Found %1$s</string>
     <string name="remote_choose">More than one TV found, pick one</string>
     <string name="remote_confirm_on_tv">Confirm on the TV with its remote</string>
@@ -117,4 +118,11 @@
     <string name="remote_rate_limited">Too many attempts. Try again in a minute.</string>
     <string name="tv_requires_android12">Loungo on the TV needs Android 12 or newer.</string>
     <string name="webview_outdated">Android System WebView is old; some sites may not work properly. Update it from the Play Store.</string>
+    <string name="tvbar_back">Back</string>
+    <string name="tvbar_forward">Forward</string>
+    <string name="tvbar_reload">Reload</string>
+    <string name="tvbar_stop">Stop</string>
+    <string name="tvbar_home">Home</string>
+    <string name="tvbar_address">Address</string>
+    <string name="tvbar_menu">Menu</string>
 </resources>

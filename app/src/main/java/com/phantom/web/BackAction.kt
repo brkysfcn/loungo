@@ -40,3 +40,18 @@ fun backAction(
     }
     return BackAction.NONE
 }
+
+/**
+ * How many history steps back the previous *page* is. Players, ads and iframes add history
+ * entries that keep the same top-level address, so a plain goBack() seems to do nothing.
+ * Skips entries whose URL equals the current one and returns the steps to the first earlier
+ * entry with a different URL, or 0 when there is none.
+ */
+fun backStepsToPreviousPage(urls: List<String?>, currentIndex: Int): Int {
+    if (currentIndex <= 0 || currentIndex >= urls.size) return 0
+    val current = urls[currentIndex]
+    for (i in currentIndex - 1 downTo 0) {
+        if (urls[i] != current) return currentIndex - i
+    }
+    return 0
+}

@@ -72,6 +72,7 @@
     <string name="pair_deny">Reddet</string>
     <string name="remote_searching">Aynı ağda Loungo açık bir TV aranıyor…</string>
     <string name="remote_hint">TV\'de Loungo açık mı? Aynı Wi-Fi\'da mısınız?</string>
+    <string name="remote_voice_unavailable">Bu telefonda sesli tanıma yok. Klavyedeki mikrofonu kullanın.</string>
     <string name="remote_found">%1$s bulundu</string>
     <string name="remote_choose">Birden fazla TV bulundu, birini seçin</string>
     <string name="remote_confirm_on_tv">TV\'deki soruyu kumandayla onaylayın</string>
@@ -117,4 +118,11 @@
     <string name="tv_requires_android12">TV\'deki Loungo, Android 12 veya üstünü gerektirir.</string>
     <string name="remote_rate_limited">Çok fazla deneme oldu. Bir dakika sonra tekrar deneyin.</string>
     <string name="webview_outdated">Android System WebView eski; bazı siteler düzgün çalışmayabilir. Play Store\'dan güncelleyin.</string>
+    <string name="tvbar_back">Geri</string>
+    <string name="tvbar_forward">İleri</string>
+    <string name="tvbar_reload">Yenile</string>
+    <string name="tvbar_stop">Durdur</string>
+    <string name="tvbar_home">Ana sayfa</string>
+    <string name="tvbar_address">Adres</string>
+    <string name="tvbar_menu">Menü</string>
 </resources>

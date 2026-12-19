@@ -35,13 +35,14 @@ YOUR PHONE IS THE REMOTE
 • Android: install Loungo on your phone too; it finds the TV on the same Wi-Fi. Loungo on the phone is only the remote; the browser is on your TV.
 • iPhone: scan the QR code on the TV; the remote opens in your phone's browser.
 • Trackpad, keyboard, volume and player controls.
+• Favorites and history, kept on your phone.
 • Fully usable with the TV remote alone.
 
 PRIVATE BY DESIGN
 • No account, no analytics, no data collection.
 • Your phone talks to your TV directly on your home network.
 
-Requirements: Android TV or Google TV (Android TV 12 or newer). Samsung (Tizen) and LG (webOS) TVs are not supported. Phone remote: the Android app, or any modern phone browser on the same Wi-Fi.
+Requirements: Android TV or Google TV (Android 9 or newer). Samsung (Tizen) and LG (webOS) TVs are not supported. Phone remote: the Android app (Android 9 or newer), or any modern phone browser on the same Wi-Fi.
 
 ## Türkçe
 
@@ -74,13 +75,14 @@ TELEFONUNUZ KUMANDA OLUR
 • Android: Loungo'yu telefonunuza da kurun, aynı Wi-Fi'daki TV'yi kendisi bulur. Telefondaki Loungo yalnızca kumandadır, tarayıcı TV'nizdedir.
 • iPhone: TV'deki QR kodu okutun, kumanda telefonun tarayıcısında açılır.
 • Dokunmatik yüzey, klavye, ses ve oynatıcı kontrolleri.
+• Favoriler ve geçmiş, telefonunuzda saklanır.
 • Telefon olmadan TV kumandasıyla da tamamen kullanılabilir.
 
 GİZLİLİĞİNİZ ESAS
 • Hesap yok, analiz yok, veri toplama yok.
 • Telefonunuz ev ağınızda TV'nizle doğrudan konuşur.
 
-Gereksinimler: Android TV veya Google TV (Android TV 12 ya da üstü). Samsung (Tizen) ve LG (webOS) TV'ler desteklenmez. Telefon kumandası: Android uygulaması ya da aynı Wi-Fi'daki güncel her telefon tarayıcısı.
+Gereksinimler: Android TV veya Google TV (Android 9 ya da üstü). Samsung (Tizen) ve LG (webOS) TV'ler desteklenmez. Telefon kumandası: Android uygulaması (Android 9 ya da üstü) ya da aynı Wi-Fi'daki güncel her telefon tarayıcısı.
 
 ## Graphics (in `docs/store/`)
 

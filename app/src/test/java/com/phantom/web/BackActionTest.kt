@@ -89,4 +89,21 @@ class BackActionTest {
         )
         assertEquals(BackAction.NONE, action)
     }
+
+    @Test fun backStepsSkipSameAddressEntries() {
+        val urls = listOf("https://google.com/", "https://site.com/film", "https://ok.ru/v/1", "https://ok.ru/v/1", "https://ok.ru/v/1")
+        assertEquals(3, backStepsToPreviousPage(urls, 4))
+        assertEquals(1, backStepsToPreviousPage(urls, 1))
+    }
+
+    @Test fun backStepsZeroWithoutEarlierPage() {
+        assertEquals(0, backStepsToPreviousPage(listOf("https://a.com/"), 0))
+        assertEquals(0, backStepsToPreviousPage(listOf("https://a.com/", "https://a.com/"), 1))
+        assertEquals(0, backStepsToPreviousPage(emptyList(), 0))
+    }
+
+    @Test fun backStepsKeepsFragmentChangesAsPages() {
+        val urls = listOf("https://m.youtube.com/watch?v=1", "https://m.youtube.com/watch?v=1#bottom-sheet")
+        assertEquals(1, backStepsToPreviousPage(urls, 1))
+    }
 }

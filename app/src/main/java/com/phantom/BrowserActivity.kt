@@ -312,6 +312,7 @@ private const val FOCUS_SCRIPT = """
         var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
         if (tag === 'video' || tag === 'audio') {
             sendMediaState(true);
+            if (tag === 'video') triggerPageMedia(false);
         }
     }, true);
 
@@ -319,6 +320,7 @@ private const val FOCUS_SCRIPT = """
         var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
         if (tag === 'video' || tag === 'audio') {
             sendMediaState(checkMediaPlaying());
+            if (tag === 'video') triggerPageMedia(false);
         }
     }, true);
 
@@ -326,6 +328,182 @@ private const val FOCUS_SCRIPT = """
         var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : '';
         if (tag === 'video' || tag === 'audio') {
             sendMediaState(checkMediaPlaying());
+            if (tag === 'video') triggerPageMedia(false);
+        }
+    }, true);
+
+    // --- Page video remote control (VK1, ES2019) ---
+    var pmActiveVideo = null;
+    var pmLastSent = { none: true, playing: false, pos: -1, dur: -1 };
+    var pmLastSentAt = 0;
+
+    function isVideoVisible(v) {
+        if (!v || !v.getBoundingClientRect) return false;
+        if (!v.currentSrc && !v.src && v.readyState === 0) return false;
+        var r = v.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        var win = (v.ownerDocument && v.ownerDocument.defaultView) || window;
+        var cs = win.getComputedStyle ? win.getComputedStyle(v) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return false;
+        return true;
+    }
+
+    function collectVideos(doc, best) {
+        try {
+            var vids = doc.querySelectorAll('video');
+            for (var i = 0; i < vids.length; i++) {
+                var v = vids[i];
+                if (isVideoVisible(v)) {
+                    var r = v.getBoundingClientRect();
+                    var area = r.width * r.height;
+                    if (area > best.area) {
+                        best.area = area;
+                        best.video = v;
+                    }
+                }
+            }
+            var frames = doc.querySelectorAll('iframe');
+            for (var j = 0; j < frames.length; j++) {
+                try {
+                    var fdoc = frames[j].contentDocument;
+                    if (fdoc) collectVideos(fdoc, best);
+                } catch(e) {}
+            }
+        } catch(e) {}
+    }
+
+    function findLargestVideo() {
+        var best = { area: 0, video: null };
+        collectVideos(document, best);
+        return best.video;
+    }
+
+    function refreshPageMedia(force) {
+        var v = findLargestVideo();
+        pmActiveVideo = v;
+        if (!v) {
+            if (!pmLastSent.none) {
+                pmLastSent = { none: true, playing: false, pos: -1, dur: -1 };
+                pmLastSentAt = Date.now();
+                if (window.phantomBridge && window.phantomBridge.postMessage) {
+                    try {
+                        window.phantomBridge.postMessage(JSON.stringify({ t: 'page_media', none: true }));
+                    } catch(e) {}
+                }
+            }
+            return;
+        }
+        var playing = !v.paused && !v.ended;
+        var pos = Math.floor(v.currentTime || 0);
+        if (pos < 0) pos = 0;
+        var dur = (v.duration && isFinite(v.duration)) ? Math.floor(v.duration) : 0;
+        if (!pmLastSent.none && pmLastSent.playing === playing && pmLastSent.pos === pos && pmLastSent.dur === dur) {
+            return;
+        }
+        var now = Date.now();
+        var stateChanged = pmLastSent.none || pmLastSent.playing !== playing || pmLastSent.dur !== dur;
+        if (!force && !stateChanged && (now - pmLastSentAt < 1000)) {
+            return;
+        }
+        pmLastSent = { none: false, playing: playing, pos: pos, dur: dur };
+        pmLastSentAt = now;
+        if (window.phantomBridge && window.phantomBridge.postMessage) {
+            try {
+                window.phantomBridge.postMessage(JSON.stringify({
+                    t: 'page_media',
+                    playing: playing,
+                    pos: pos,
+                    dur: dur
+                }));
+            } catch(e) {}
+        }
+    }
+
+    function triggerPageMedia(force) {
+        if (!isTop) {
+            try {
+                if (window.top && window.top.__loungoRefreshPageMedia) {
+                    window.top.__loungoRefreshPageMedia(force);
+                    return;
+                }
+            } catch(e) {}
+        }
+        refreshPageMedia(force);
+    }
+
+    function handlePageMediaCmd(a, ms) {
+        var v = pmActiveVideo && pmActiveVideo.isConnected ? pmActiveVideo : findLargestVideo();
+        if (!v) {
+            if (isTop) {
+                var frames = document.querySelectorAll('iframe');
+                for (var i = 0; i < frames.length; i++) {
+                    try {
+                        if (frames[i].contentWindow) {
+                            frames[i].contentWindow.postMessage({ __loungoMediaCmd: true, a: a, ms: ms }, '*');
+                        }
+                    } catch(e) {}
+                }
+            }
+            return;
+        }
+        if (a === 'toggle') {
+            if (v.paused || v.ended) {
+                var p = v.play();
+                if (p && p.catch) p.catch(function(){});
+            } else {
+                v.pause();
+            }
+            refreshPageMedia(true);
+        } else if (a === 'seek') {
+            var delta = (typeof ms === 'number' ? ms : 0) / 1000;
+            var next = (v.currentTime || 0) + delta;
+            if (next < 0) next = 0;
+            if (v.duration && isFinite(v.duration) && next > v.duration) next = v.duration;
+            v.currentTime = next;
+            refreshPageMedia(true);
+        } else if (a === 'fullscreen') {
+            if (document.fullscreenElement || document.webkitFullscreenElement) {
+                if (document.exitFullscreen) document.exitFullscreen();
+                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            } else {
+                if (v.requestFullscreen) {
+                    var fp = v.requestFullscreen();
+                    if (fp && fp.catch) fp.catch(function(){});
+                } else if (v.webkitRequestFullscreen) {
+                    v.webkitRequestFullscreen();
+                } else if (v.webkitEnterFullscreen) {
+                    v.webkitEnterFullscreen();
+                }
+            }
+        }
+    }
+
+    if (isTop) {
+        window.__loungoRefreshPageMedia = refreshPageMedia;
+        window.__loungoMedia = handlePageMediaCmd;
+    } else {
+        window.addEventListener('message', function(e) {
+            if (e && e.data && e.data.__loungoMediaCmd) {
+                handlePageMediaCmd(e.data.a, e.data.ms);
+            }
+        });
+    }
+
+    document.addEventListener('loadedmetadata', function(e) {
+        if (e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'video') {
+            triggerPageMedia(false);
+        }
+    }, true);
+
+    document.addEventListener('timeupdate', function(e) {
+        if (e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'video') {
+            triggerPageMedia(false);
+        }
+    }, true);
+
+    document.addEventListener('emptied', function(e) {
+        if (e.target && e.target.tagName && e.target.tagName.toLowerCase() === 'video') {
+            triggerPageMedia(false);
         }
     }, true);
 
@@ -438,6 +616,7 @@ class BrowserActivity : Activity() {
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         updateQrVisibility()
+        updateTvBar()
         Hub.sendText(buildFullscreen(false))
         Log.i("PHANTOM", "fullscreen off")
         onCursorActivity()
@@ -449,13 +628,70 @@ class BrowserActivity : Activity() {
         }
     }
 
+    /**
+     * Plan B from the phone: close the player, full screen and pop-ups, wake the page if it was
+     * left paused, and open the start page.
+     */
+    private val pageMediaGate = com.phantom.web.PageMediaGate()
+
+    private fun sendPageMediaNone(reason: String) {
+        pageMediaGate.navigationStarted()
+        Log.i("PHANTOM", "PAGE_MEDIA none reason=$reason")
+        com.phantom.log.EventLogStore.log("PHANTOM", "PAGE_MEDIA none reason=$reason")
+        Hub.sendText("{\"t\":\"page_media\",\"none\":true}")
+    }
+
+    private fun goHome() {
+        Log.i("PHANTOM", "HOME")
+        sendPageMediaNone("home")
+        if (isNativePlayerOpen) Hub.activePlayerListener?.onClosePlayer()
+        hideCustomView()
+        var guard = 0
+        while (popupGate?.isPopupVisible == true && guard++ < 5) popupGate?.closeActivePopup()
+        webView?.onResume()
+        webView?.resumeTimers()
+        webView?.stopLoading()
+        webView?.loadUrl(HOME_URL)
+    }
+
+    @Volatile private var restarting = false
+    private var ownSink: Hub.Sink? = null
+    private var ownStateProvider: (() -> String)? = null
+
+    /**
+     * Plan B when the page or player is stuck: end the page's render process (a hung one would
+     * otherwise be reused) and start the browser screen again as a fresh task on the start
+     * page. Saved data (favorites, sign-ins, pairing) is kept; the server keeps running, so the
+     * phone reconnects by itself.
+     */
+    private fun restartBrowser() {
+        Log.i("PHANTOM", "RESTART")
+        com.phantom.log.EventLogStore.log("PHANTOM", "RESTART")
+        restarting = true
+        sendPageMediaNone("restart")
+        if (isNativePlayerOpen) Hub.activePlayerListener?.onClosePlayer()
+        webView?.let { wv ->
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER)) {
+                    WebViewCompat.getWebViewRenderProcess(wv)?.terminate()
+                }
+            } catch (e: Throwable) {
+                Log.w("PHANTOM", "RESTART renderer terminate failed: ${e.message}")
+            }
+        }
+        startActivity(
+            Intent(this, BrowserActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        )
+    }
+
     private fun handleBack(fromRemote: Boolean) {
         val action = backAction(
             playerOpen = Hub.activePlayerListener != null,
             fullscreen = customView != null,
             popupVisible = popupGate?.isPopupVisible == true,
             popupCanBack = popupGate?.canPopupGoBack() == true,
-            mainCanBack = webView?.canGoBack() == true,
+            mainCanBack = mainBackSteps() > 0,
             fromRemote = fromRemote
         )
         Log.i("PHANTOM", "BACK_ACTION action=$action fromRemote=$fromRemote")
@@ -464,13 +700,129 @@ class BrowserActivity : Activity() {
             BackAction.CLOSE_FULLSCREEN -> hideCustomView()
             BackAction.POPUP_GO_BACK -> popupGate?.popupGoBack()
             BackAction.CLOSE_POPUP -> popupGate?.closeActivePopup()
-            BackAction.MAIN_GO_BACK -> webView?.goBack()
+            BackAction.MAIN_GO_BACK -> {
+                // If the page was left paused (e.g. after the native player), a back navigation
+                // waits until something resumes it; resuming an already running page is a no-op.
+                webView?.onResume()
+                webView?.resumeTimers()
+                val steps = mainBackSteps()
+                Log.i("PHANTOM", "BACK_STEPS $steps")
+                webView?.goBackOrForward(-steps)
+            }
             BackAction.MOVE_TASK_TO_BACK -> moveTaskToBack(true)
             BackAction.NONE -> { /* do nothing */ }
         }
     }
 
+    /** Steps back to the previous page with a different address (see backStepsToPreviousPage). */
+    private fun mainBackSteps(): Int {
+        val list = webView?.copyBackForwardList() ?: return 0
+        val urls = (0 until list.size).map { list.getItemAtIndex(it)?.url }
+        if (BuildConfig.VERBOSE_LOGS) Log.i("PHANTOM", "BACK_LIST idx=${list.currentIndex} " + urls.joinToString(" | ") { it?.take(70) ?: "null" })
+        return com.phantom.web.backStepsToPreviousPage(urls, list.currentIndex)
+    }
+
     private lateinit var webContainer: FrameLayout
+
+    // --- Permanent top control bar (TV screen). Clicks reach it through InputController.barGate. ---
+    private lateinit var tvBar: LinearLayout
+    private lateinit var tvBarBack: android.widget.ImageView
+    private lateinit var tvBarFwd: android.widget.ImageView
+    private lateinit var tvBarReload: android.widget.ImageView
+    private lateinit var tvBarHome: android.widget.ImageView
+    private lateinit var tvBarUrl: TextView
+    private lateinit var tvBarMenu: android.widget.ImageView
+    private var tvBarHeightPx: Int = 0
+
+    private fun tvBarShown(): Boolean = customView == null && onboardingView == null
+
+    private fun buildTvBar(density: Float) {
+        val h = tvBarHeightPx
+        val itemW = (52 * density).toInt()
+        fun icon(res: Int, desc: Int, id: String) = android.widget.ImageView(this).apply {
+            setImageResource(res)
+            contentDescription = getString(desc)
+            tag = id
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = (9 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isClickable = true
+        }
+        tvBarBack = icon(R.drawable.ic_bar_back, R.string.tvbar_back, "back").also {
+            it.setOnClickListener { Log.i("PHANTOM", "TVBAR_CLICK back"); handleBack(fromRemote = false) }
+        }
+        tvBarFwd = icon(R.drawable.ic_bar_forward, R.string.tvbar_forward, "forward").also {
+            it.setOnClickListener {
+                Log.i("PHANTOM", "TVBAR_CLICK forward")
+                webView?.let { wv -> if (wv.canGoForward()) wv.goForward() }
+            }
+        }
+        tvBarReload = icon(R.drawable.ic_bar_reload, R.string.tvbar_reload, "reload").also {
+            it.setOnClickListener {
+                Log.i("PHANTOM", "TVBAR_CLICK reload")
+                if (cachedLoading) webView?.stopLoading() else webView?.reload()
+            }
+        }
+        tvBarHome = icon(R.drawable.ic_bar_home, R.string.tvbar_home, "home").also {
+            it.setOnClickListener { Log.i("PHANTOM", "TVBAR_CLICK home"); goHome() }
+        }
+        tvBarUrl = TextView(this).apply {
+            tag = "url"
+            contentDescription = getString(R.string.tvbar_address)
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+            maxLines = 1
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            gravity = Gravity.CENTER
+            isFocusable = false
+            isClickable = true
+            setOnClickListener { Log.i("PHANTOM", "TVBAR_CLICK url"); showUrlInputDialog() }
+        }
+        tvBarMenu = icon(R.drawable.ic_bar_menu, R.string.tvbar_menu, "menu").also {
+            it.setOnClickListener { Log.i("PHANTOM", "TVBAR_CLICK menu"); showTvMenu() }
+        }
+        tvBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFF1C1C1E.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            for (v in listOf(tvBarBack, tvBarFwd, tvBarReload, tvBarHome)) addView(v, LinearLayout.LayoutParams(itemW, h))
+            addView(tvBarUrl, LinearLayout.LayoutParams(0, h, 1f))
+            addView(tvBarMenu, LinearLayout.LayoutParams(itemW, h))
+        }
+    }
+
+    private fun updateTvBar() {
+        runOnUiThread {
+            if (!::tvBar.isInitialized) return@runOnUiThread
+            val canBack = cachedCanBack || mainBackSteps() > 0
+            tvBarBack.alpha = if (canBack) 1f else 0.4f
+            tvBarFwd.alpha = if (cachedCanFwd) 1f else 0.4f
+            tvBarReload.setImageResource(if (cachedLoading) R.drawable.ic_bar_stop else R.drawable.ic_bar_reload)
+            tvBarReload.contentDescription = getString(if (cachedLoading) R.string.tvbar_stop else R.string.tvbar_reload)
+            if (tvBarUrl.text.toString() != cachedUrl) tvBarUrl.text = cachedUrl
+            tvBar.visibility = if (tvBarShown()) android.view.View.VISIBLE else android.view.View.GONE
+        }
+    }
+
+    private val tvBarGate = object : com.phantom.input.BarGate {
+        override fun inBar(x: Int, y: Int): Boolean =
+            ::tvBar.isInitialized &&
+                com.phantom.input.TvBarHit.inBar(y, tvBarHeightPx, tvBar.visibility == android.view.View.VISIBLE)
+
+        override fun click(x: Int, y: Int) {
+            val items = listOf<android.view.View>(tvBarBack, tvBarFwd, tvBarReload, tvBarHome, tvBarUrl, tvBarMenu)
+            val i = com.phantom.input.TvBarHit.itemAt(
+                x,
+                IntArray(items.size) { items[it].left },
+                IntArray(items.size) { items[it].right }
+            )
+            if (i >= 0) items[i].performClick()
+        }
+    }
     private var webView: WebView? = null
     private lateinit var clickRingView: com.phantom.input.ClickRingView
     private lateinit var cursorView: CursorView
@@ -552,7 +904,7 @@ class BrowserActivity : Activity() {
                 dy < 0 && y + dy <= EDGE_PX -> dy
                 else -> 0
             }
-            if (over != 0) ic.onScroll(0, (over * EDGE_SCROLL_FACTOR).toInt().toShort())
+            if (over != 0) ic.onScroll(0, (over * EDGE_SCROLL_FACTOR).toInt().toShort(), edge = true)
             ic.onMove(dx.toShort(), dy.toShort())
         }
     }
@@ -606,6 +958,7 @@ class BrowserActivity : Activity() {
                 webView?.loadUrl(lastUrl) // start page was held back while the guide was visible
             }
             updateQrVisibility()
+            updateTvBar()
         }
     }
 
@@ -624,6 +977,7 @@ class BrowserActivity : Activity() {
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         if (ringIndex >= 0) rootLayout.addView(ov, ringIndex, lp) else rootLayout.addView(ov, lp)
         updateQrVisibility()
+        updateTvBar()
     }
 
     /** Click detection hook for the CURSOR step: OK press or phone tap release. */
@@ -826,6 +1180,7 @@ class BrowserActivity : Activity() {
             vol = getVolState()
         )
         Hub.sendText(msg)
+        updateTvBar()
     }
 
     private fun checkHoverEditable(cssX: Float, cssY: Float) {
@@ -873,9 +1228,11 @@ class BrowserActivity : Activity() {
                 if (cursorMoved && (now - lastHoverCheckTime >= 100)) {
                     cursorMoved = false
                     lastHoverCheckTime = now
-                    val cssX = x / displayDensity
-                    val cssY = y / displayDensity
-                    checkHoverEditable(cssX, cssY)
+                    val wvOrigin = IntArray(2)
+                    webView?.getLocationInWindow(wvOrigin)
+                    val cssX = (x - wvOrigin[0]) / displayDensity
+                    val cssY = (y - wvOrigin[1]) / displayDensity
+                    if (cssY >= 0f) checkHoverEditable(cssX, cssY)
                 }
                 val idleMs = now - lastCursorActivityTime
                 val shouldBeVisible = com.phantom.input.cursorVisible(
@@ -1006,10 +1363,14 @@ class BrowserActivity : Activity() {
         val root = FrameLayout(this)
         rootLayout = root
         webContainer = FrameLayout(this)
-        root.addView(webContainer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
         val density = resources.displayMetrics.density
         displayDensity = density
+        tvBarHeightPx = (40 * density).toInt()
+        root.addView(webContainer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            topMargin = tvBarHeightPx
+        })
+        buildTvBar(density)
+        root.addView(tvBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tvBarHeightPx, Gravity.TOP))
         val initWidth = resources.displayMetrics.widthPixels.let { if (it > 0) it else 1920 }
         val initHeight = resources.displayMetrics.heightPixels.let { if (it > 0) it else 1080 }
 
@@ -1178,7 +1539,7 @@ class BrowserActivity : Activity() {
         createAndConfigureWebView(lastUrl, deferLoad = onboardingDeferredLoad)
         checkWebViewVersionOnce()
 
-        Hub.sink = object : Hub.Sink {
+        ownSink = object : Hub.Sink {
             override fun onBinary(m: BinIn) {
                 lastInputTime = SystemClock.uptimeMillis()
                 updateKeepScreenOn()
@@ -1262,6 +1623,12 @@ class BrowserActivity : Activity() {
                     is JsonIn.ClearData -> {
                         runOnUiThread { clearBrowsingData() }
                     }
+                    is JsonIn.Home -> {
+                        runOnUiThread { goHome() }
+                    }
+                    is JsonIn.Restart -> {
+                        runOnUiThread { restartBrowser() }
+                    }
                     is JsonIn.Stop -> {
                         runOnUiThread {
                             webView?.stopLoading()
@@ -1339,7 +1706,7 @@ class BrowserActivity : Activity() {
                         onCursorActivity()
                         val w = webView?.width?.takeIf { it > 0 } ?: initWidth
                         val h = webView?.height?.takeIf { it > 0 } ?: initHeight
-                        inputController?.onPointer((m.x * w).toFloat(), (m.y * h).toFloat())
+                        inputController?.onPointer((m.x * w).toFloat(), (m.y * h).toFloat() + tvBarHeightPx)
                     }
                     is JsonIn.Popup -> {
                         runOnUiThread {
@@ -1370,6 +1737,17 @@ class BrowserActivity : Activity() {
                     }
                     is JsonIn.PlayerCmd -> {
                         Hub.activePlayerListener?.onPlayerCmd(m.a, m.ms, m.type, m.id)
+                    }
+                    is JsonIn.PageMediaCmd -> {
+                        val a = m.a
+                        if (a == "toggle" || a == "seek" || a == "fullscreen") {
+                            val msArg = m.ms ?: 0L
+                            Log.i("PHANTOM", "PAGE_MEDIA_CMD a=$a")
+                            com.phantom.log.EventLogStore.log("PHANTOM", "PAGE_MEDIA_CMD a=$a")
+                            runOnUiThread {
+                                webView?.evaluateJavascript("window.__loungoMedia&&window.__loungoMedia('$a',$msArg)", null)
+                            }
+                        }
                     }
                     is JsonIn.Vol -> {
                         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -1419,9 +1797,11 @@ class BrowserActivity : Activity() {
             buildHello(1, w, h, density, cachedUa, pwaBuildId, liteMode.wire, tour = onboardingView != null)
         }
 
-        Hub.stateProvider = {
+        Hub.sink = ownSink
+        ownStateProvider = {
             buildState(cachedUrl, cachedTitle, cachedCanBack, cachedCanFwd, cachedLoading, cachedProgress, ua = cachedUa, zoom = cachedZoom, popupOpen = cachedPopupOpen, vol = getVolState())
         }
+        Hub.stateProvider = ownStateProvider
 
         startService(Intent(this, CoreService::class.java))
         updateKeepScreenOn()
@@ -1468,6 +1848,35 @@ class BrowserActivity : Activity() {
                                 isMediaPlaying = playing
                                 updateKeepScreenOn()
                                 updateQrVisibility()
+                            }
+                            "page_media" -> {
+                                if (!pageMediaGate.accept()) {
+                                    if (pageMediaGate.shouldLogDrop()) {
+                                        Log.i("PHANTOM", "PAGE_MEDIA dropped stale")
+                                        com.phantom.log.EventLogStore.log("PHANTOM", "PAGE_MEDIA dropped stale")
+                                    }
+                                } else {
+                                val none = json.optBoolean("none", false)
+                                val msg = if (none) {
+                                    JSONObject().apply {
+                                        put("t", "page_media")
+                                        put("none", true)
+                                    }.toString()
+                                } else {
+                                    val playing = json.optBoolean("playing", false)
+                                    val pos = json.optInt("pos", 0)
+                                    val dur = json.optInt("dur", 0)
+                                    Log.i("PHANTOM", "PAGE_MEDIA playing=$playing pos=$pos dur=$dur")
+                                    com.phantom.log.EventLogStore.log("PHANTOM", "PAGE_MEDIA playing=$playing pos=$pos dur=$dur")
+                                    JSONObject().apply {
+                                        put("t", "page_media")
+                                        put("playing", playing)
+                                        put("pos", pos)
+                                        put("dur", dur)
+                                    }.toString()
+                                }
+                                Hub.sendText(msg)
+                                }
                             }
                             "media" -> {
                                 val bridgeMedia = com.phantom.web.parseAndValidateBridgeMedia(data)
@@ -1654,6 +2063,7 @@ class BrowserActivity : Activity() {
 
             override fun onPageStarted(view: WebView?, urlStr: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, urlStr, favicon)
+                sendPageMediaNone("nav")
                 liteAppliedForPage = false
                 jankResetPending = true
                 lastDetectedMediaUrl = null
@@ -1687,8 +2097,14 @@ class BrowserActivity : Activity() {
                 updateAndSendState()
             }
 
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                pageMediaGate.committed()
+            }
+
             override fun onPageFinished(view: WebView?, urlStr: String?) {
                 super.onPageFinished(view, urlStr)
+                pageMediaGate.committed()
                 injectAdblockCss(view, urlStr)
                 if (liteMode == com.phantom.web.LiteMode.Mode.ON) applyLite("on")
                 val duration = if (pageStartTime > 0L) SystemClock.uptimeMillis() - pageStartTime else 0L
@@ -1722,6 +2138,7 @@ class BrowserActivity : Activity() {
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 val didCrash = detail?.didCrash() ?: true
                 Log.i("PHANTOM", "RENDER_GONE crashed=$didCrash")
+                if (restarting) return true // restartBrowser() ended it on purpose
                 com.phantom.log.EventLogStore.log("PHANTOM", "RENDER_GONE crashed=$didCrash")
 
                 val currentWv = webView
@@ -1766,6 +2183,7 @@ class BrowserActivity : Activity() {
                 customView = view
                 customViewCallback = callback
                 updateQrVisibility()
+                updateTvBar()
                 val ringIndex = rootLayout.indexOfChild(clickRingView)
                 val cursorIndex = rootLayout.indexOfChild(cursorView)
                 val insertIndex = if (ringIndex >= 0) ringIndex else (if (cursorIndex >= 0) cursorIndex else rootLayout.childCount)
@@ -1832,7 +2250,7 @@ class BrowserActivity : Activity() {
             val w = right - left
             val h = bottom - top
             if (w > 0 && h > 0 && (w != (oldRight - oldLeft) || h != (oldBottom - oldTop))) {
-                cursorState?.resize(w, h)
+                cursorState?.resize(w, h + tvBarHeightPx)
             }
         }
 
@@ -1842,7 +2260,7 @@ class BrowserActivity : Activity() {
         webView = wv
         webContainer.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         cursorState?.let {
-            inputController = InputController(this, wv, it)
+            inputController = InputController(this, wv, it).also { ic -> ic.barGate = tvBarGate }
             popupGate?.inputController = inputController
         }
         if (!deferLoad) wv.loadUrl(url)
@@ -1979,7 +2397,8 @@ class BrowserActivity : Activity() {
 
         options.add(getString(R.string.menu_back))
         actions.add {
-            if (webView?.canGoBack() == true) webView?.goBack()
+            val steps = mainBackSteps()
+            if (steps > 0) webView?.goBackOrForward(-steps)
         }
 
         options.add(getString(R.string.menu_forward))
@@ -2273,6 +2692,7 @@ class BrowserActivity : Activity() {
         private const val EDGE_PX = 8
         private const val EDGE_SCROLL_FACTOR = 1.5
         private const val REQUEST_CODE_PLAYER = 101
+        private const val HOME_URL = "https://www.google.com"
         private const val ONBOARDING_PREFS = "phantom_onboarding"
         private const val ONBOARDING_KEY = "seenVersion"
         private const val ONBOARDING_VERSION = 3 // 3: showcase pages + short tour (shown again once)
@@ -2308,8 +2728,10 @@ class BrowserActivity : Activity() {
         customView = null
         webView?.destroy()
         webView = null
-        Hub.adBlocker = null
-        Hub.sink = null
-        Hub.stateProvider = null
+        // After "restart" the new screen registers before this one is destroyed: only clear
+        // what this instance still owns, or the new screen would stop receiving the phone.
+        if (Hub.adBlocker === blocklist) Hub.adBlocker = null
+        if (Hub.sink === ownSink) Hub.sink = null
+        if (Hub.stateProvider === ownStateProvider) Hub.stateProvider = null
     }
 }

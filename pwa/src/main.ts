@@ -13,6 +13,7 @@ import { HistoryStore, formatRelativeTime } from './history';
 import { PlayerPanel } from './player';
 import { createOnboarding, makeFullscreenButton, detectPlatform, isAndroid } from './onboarding';
 import { inApp, notifyApp } from './app';
+import { voiceMode, voiceQuery } from './voice';
 
 // Prevent iOS Safari gestures (pinch-zoom, multi-finger browser gestures)
 document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
@@ -45,6 +46,7 @@ navBar.style.padding = '8px';
 
 const SVG_BACK = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>';
 const SVG_FWD = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+const SVG_HOME = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V21h5v-6h4v6h5V9.5"></path></svg>';
 const SVG_RELOAD = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>';
 const SVG_STOP = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 const SVG_GEAR = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>';
@@ -153,7 +155,17 @@ const navSpacer = document.createElement('div');
 navSpacer.style.flex = '1';
 navRow.appendChild(backBtn);
 navRow.appendChild(fwdBtn);
+// Home: closes the player, full screen and pop-ups on the TV and opens the start page (plan B).
+const homeBtn = document.createElement('button');
+homeBtn.id = 'btn-home';
+homeBtn.innerHTML = SVG_HOME;
+homeBtn.title = trStr.home;
+styleNavButton(homeBtn);
+homeBtn.addEventListener('click', () => {
+  conn.sendJson({ t: 'home' });
+});
 navRow.appendChild(reloadStopBtn);
+navRow.appendChild(homeBtn);
 navRow.appendChild(navSpacer);
 navRow.appendChild(favBtn);
 navRow.appendChild(historyBtn);
@@ -166,6 +178,43 @@ urlRow.style.display = 'flex';
 urlRow.style.width = '100%';
 urlRow.style.marginTop = '6px';
 urlRow.appendChild(urlInput);
+urlRow.style.position = 'relative';
+urlRow.style.alignItems = 'center';
+// Voice search: Android app = system speech recognizer, otherwise keyboard dictation hint.
+const micBtn = document.createElement('button');
+micBtn.id = 'btn-mic';
+// Mic inside the right end of the address field: a round accent button with a white icon.
+micBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"></rect><path d="M5 10v1a7 7 0 0 0 14 0v-1"></path><line x1="12" y1="18" x2="12" y2="22"></line></svg>';
+micBtn.title = trStr.voiceSearch;
+micBtn.setAttribute('aria-label', trStr.voiceSearch);
+micBtn.type = 'button';
+micBtn.style.position = 'absolute';
+micBtn.style.right = '4px';
+micBtn.style.top = '50%';
+micBtn.style.transform = 'translateY(-50%)';
+micBtn.style.width = '30px';
+micBtn.style.height = '30px';
+micBtn.style.padding = '0';
+micBtn.style.border = 'none';
+micBtn.style.borderRadius = '50%';
+micBtn.style.background = '#0a84ff';
+micBtn.style.display = 'flex';
+micBtn.style.alignItems = 'center';
+micBtn.style.justifyContent = 'center';
+micBtn.style.cursor = 'pointer';
+urlRow.style.position = 'relative';
+urlInput.style.paddingRight = '40px';
+urlInput.style.paddingLeft = '40px'; // keeps the centered address visually centered
+urlRow.appendChild(micBtn);
+const micHint = document.createElement('div');
+micHint.style.cssText = 'position:absolute;right:0;top:100%;margin-top:4px;z-index:50;background:#2c2c32;color:#fff;font-size:13px;padding:6px 10px;border-radius:8px;display:none;pointer-events:none';
+micHint.textContent = trStr.voiceHint;
+urlRow.appendChild(micHint);
+let micHintTimer: ReturnType<typeof setTimeout> | undefined;
+function hideMicHint(): void {
+  micHint.style.display = 'none';
+  if (micHintTimer) { clearTimeout(micHintTimer); micHintTimer = undefined; }
+}
 navBar.appendChild(urlRow);
 
 // Progress bar (thin line along bottom of nav bar)
@@ -882,6 +931,30 @@ clearDataHint.style.fontSize = '12px';
 clearDataHint.style.color = '#8e8e93';
 clearDataHint.style.lineHeight = '1.35';
 reportSection.appendChild(clearDataHint);
+
+const restartBtn = document.createElement('button');
+restartBtn.id = 'btn-restart';
+restartBtn.textContent = trStr.restartApp;
+restartBtn.style.padding = '10px 14px';
+restartBtn.style.marginTop = '6px';
+restartBtn.style.background = '#2c2c2e';
+restartBtn.style.color = '#ff453a';
+restartBtn.style.border = '1px solid #ff453a';
+restartBtn.style.borderRadius = '8px';
+restartBtn.style.fontSize = '14px';
+restartBtn.style.fontWeight = '600';
+restartBtn.style.cursor = 'pointer';
+armConfirm(restartBtn, trStr.tapAgain, () => {
+  conn.sendJson({ t: 'restart' });
+  closeSettings();
+});
+reportSection.appendChild(restartBtn);
+const restartHint = document.createElement('div');
+restartHint.textContent = trStr.restartHint;
+restartHint.style.fontSize = '12px';
+restartHint.style.color = '#8e8e93';
+restartHint.style.lineHeight = '1.35';
+reportSection.appendChild(restartHint);
 modalCard.appendChild(reportSection);
 
 // Usage tips row (replays onboarding) + Android fullscreen button
@@ -1158,6 +1231,7 @@ const conn = new PhantomConnection({
         currentMediaKind = null;
         mediaBanner.style.display = 'none';
         if (mediaBannerTimer) clearTimeout(mediaBannerTimer);
+        playerPanel.hidePageMedia();
       }
       currentUrl = newUrl;
       updateFavBtn();
@@ -1244,6 +1318,8 @@ const conn = new PhantomConnection({
           mediaBanner.style.display = 'none';
         }, 15000);
       }
+    } else if (msg.t === 'page_media') {
+      playerPanel.updatePageMedia(msg);
     } else if (msg.t === 'player') {
       playerPanel.update(msg);
       volControls.style.display = msg.on ? 'none' : 'flex';
@@ -1645,6 +1721,7 @@ urlInput.addEventListener('focus', () => {
 });
 
 urlInput.addEventListener('input', () => {
+  hideMicHint();
   if (urlInput.value.trim() === '') {
     showFavoritesDropdown();
   } else {
@@ -1671,6 +1748,30 @@ urlInput.addEventListener('keydown', (e) => {
     }
     urlInput.blur();
   }
+});
+
+type VoiceBridge = { startVoice?: () => void };
+const voiceBridge = (): VoiceBridge | undefined => (window as Window & { LoungoApp?: VoiceBridge }).LoungoApp;
+// The app passes the recognized text here; same path as Enter in the address bar.
+(window as Window & { __loungoVoice?: (text: string) => void }).__loungoVoice = (text: string) => {
+  const val = voiceQuery(text);
+  if (!val) return;
+  hideFavoritesDropdown();
+  currentTitle = val;
+  conn.sendJson({ t: 'nav', url: val });
+};
+// Keep the field focused when tapping the mic (blur would reset the field before the keyboard opens).
+micBtn.addEventListener('pointerdown', (e) => e.preventDefault());
+micBtn.addEventListener('click', () => {
+  const bridge = voiceBridge();
+  if (voiceMode(bridge) === 'app') {
+    try { bridge!.startVoice!(); } catch { /* app without recognizer handles it itself */ }
+    return;
+  }
+  urlInput.focus();
+  micHint.style.display = 'block';
+  if (micHintTimer) clearTimeout(micHintTimer);
+  micHintTimer = setTimeout(hideMicHint, 5000);
 });
 
 document.addEventListener('pointerdown', (e) => {

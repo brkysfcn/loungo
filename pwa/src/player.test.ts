@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { formatTime, PlayerPanel } from './player';
+import { formatTime, formatMediaProgress, PlayerPanel } from './player';
 
 describe('formatTime', () => {
   it('formats 0 ms', () => {
@@ -30,6 +30,17 @@ describe('formatTime', () => {
   it('handles negative or invalid inputs gracefully', () => {
     expect(formatTime(-1000)).toBe('0:00');
     expect(formatTime(NaN)).toBe('0:00');
+  });
+});
+
+describe('formatMediaProgress', () => {
+  it('formats hh:mm:ss / hh:mm:ss for long videos', () => {
+    expect(formatMediaProgress(3723, 6300)).toBe('1:02:03 / 1:45:00');
+  });
+
+  it('formats m:ss / m:ss and clamps invalid values', () => {
+    expect(formatMediaProgress(65, 180)).toBe('1:05 / 3:00');
+    expect(formatMediaProgress(-5, NaN)).toBe('0:00 / 0:00');
   });
 });
 
@@ -292,6 +303,57 @@ describe('PlayerPanel', () => {
 
       panel.update({ on: true, resume: 0 });
       expect(resumeBtn.style.display).toBe('none');
+    });
+  });
+
+  describe('Page Media Controls (VK1)', () => {
+    it('shows page media bar and sends page_media_cmd on button clicks', () => {
+      const panel = new PlayerPanel(parent, mockConn);
+      const el = panel.getElement();
+      const timeEl = el.querySelector('#player-time') as any;
+      const backBtn = el.querySelector('#player-btn-back10') as any;
+      const playBtn = el.querySelector('#player-btn-playpause') as any;
+      const fwdBtn = el.querySelector('#player-btn-fwd10') as any;
+      const fsBtn = el.querySelector('#player-btn-fullscreen') as any;
+
+      panel.updatePageMedia({ playing: true, pos: 3723, dur: 6300 });
+      expect(el.style.display).toBe('flex');
+      expect(timeEl.textContent).toBe('1:02:03 / 1:45:00');
+      expect(backBtn.textContent).toBe('⏮ 10');
+      expect(fwdBtn.textContent).toBe('10 ⏭');
+      expect(fsBtn.style.display).toBe('flex');
+
+      backBtn.click();
+      expect(mockConn.sendJson).toHaveBeenCalledWith({ t: 'page_media_cmd', a: 'seek', ms: -10000 });
+
+      playBtn.click();
+      expect(mockConn.sendJson).toHaveBeenCalledWith({ t: 'page_media_cmd', a: 'toggle' });
+
+      fwdBtn.click();
+      expect(mockConn.sendJson).toHaveBeenCalledWith({ t: 'page_media_cmd', a: 'seek', ms: 10000 });
+
+      fsBtn.click();
+      expect(mockConn.sendJson).toHaveBeenCalledWith({ t: 'page_media_cmd', a: 'fullscreen' });
+    });
+
+    it('hides on none:true and yields to native player when opened', () => {
+      const panel = new PlayerPanel(parent, mockConn);
+      const el = panel.getElement();
+
+      panel.updatePageMedia({ playing: false, pos: 10, dur: 60 });
+      expect(el.style.display).toBe('flex');
+
+      panel.updatePageMedia({ none: true });
+      expect(el.style.display).toBe('none');
+
+      panel.updatePageMedia({ playing: true, pos: 12, dur: 60 });
+      expect(el.style.display).toBe('flex');
+
+      panel.update({ on: true, playing: true, pos: 1000, dur: 10000 });
+      expect(el.style.display).toBe('flex');
+      // Ignored while native player is open
+      panel.updatePageMedia({ none: true });
+      expect(el.style.display).toBe('flex');
     });
   });
 });

@@ -13,6 +13,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognizerIntent
+import android.webkit.JavascriptInterface
+import android.widget.Toast
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -77,10 +80,10 @@ class RemoteActivity : Activity() {
         }
         store = RemoteStore(this)
         finder = TvFinder(this, ::onFound, ::onLost)
-        window.statusBarColor = BG
-        window.navigationBarColor = BG
         container = FrameLayout(this).apply { setBackgroundColor(BG) }
-        // Android 15 draws edge to edge: keep content clear of the bars and the keyboard.
+        // Android 15 draws edge to edge: the container's background shows behind the bars (the
+        // deprecated window bar colours are not set), and its padding keeps content clear of the
+        // bars and the keyboard.
         container.setOnApplyWindowInsetsListener { v, insets -> applyInsets(v, insets) }
         infoRoot = buildInfoScreen()
         container.addView(infoRoot)
@@ -281,6 +284,8 @@ class RemoteActivity : Activity() {
             // Without a chrome client the page's confirm()/alert() silently return "no"
             // (e.g. "Reset pairing" did nothing).
             webChromeClient = WebChromeClient()
+            // Only the TV's own page is ever shown here (other origins open outside), so the bridge is safe.
+            addJavascriptInterface(VoiceBridge(), "LoungoApp")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                     val url = req.url
@@ -303,6 +308,37 @@ class RemoteActivity : Activity() {
         container.addView(wv)
         wv.loadUrl("$origin/?k=${Uri.encode(token)}&app=1")
         Log.i(TAG, "REMOTE_OPEN ${tv.service}")
+    }
+
+    /** Called by the remote page (`LoungoApp.startVoice()`, on a WebView thread). */
+    private inner class VoiceBridge {
+        @JavascriptInterface
+        fun startVoice() { main.post { startVoiceInput() } }
+    }
+
+    /** System speech recognizer UI: needs no microphone permission in our app. */
+    private fun startVoiceInput() {
+        if (webView == null) return
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_VOICE)
+        } catch (_: Exception) { // ActivityNotFoundException: no speech service on this phone
+            Toast.makeText(this, R.string.remote_voice_unavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Result of the system speech recognizer")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_VOICE || resultCode != RESULT_OK) return // cancelled: do nothing
+        val text = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (text.isNullOrEmpty()) return
+        val wv = webView ?: return
+        val quoted = org.json.JSONObject.quote(text)
+        wv.evaluateJavascript("window.__loungoVoice&&window.__loungoVoice($quoted)", null)
     }
 
     private fun backToSearch() {
@@ -437,6 +473,7 @@ class RemoteActivity : Activity() {
 
     companion object {
         private const val TAG = "LOUNGO_REMOTE"
+        private const val REQ_VOICE = 4711
         private const val BG = 0xFF0E0E12.toInt()
         private const val PANEL = 0xFF1C1C21.toInt()
         private const val WHITE = 0xFFFFFFFF.toInt()

@@ -10,12 +10,24 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.webkit.WebView
 
+/** The permanent top bar of the TV screen: clicks over it go to its buttons, not to the page. */
+interface BarGate {
+    fun inBar(x: Int, y: Int): Boolean
+    fun click(x: Int, y: Int)
+}
+
 class InputController(val context: Context, var targetView: android.view.View, val cursorState: CursorState) {
     val webView: android.view.View get() = targetView
     private val handler = Handler(Looper.getMainLooper())
     private var isDown = false
     private var downTime = 0L
     @Volatile private var hoverDirty = false
+    var barGate: BarGate? = null
+    private var barPress = false
+    private val origin = IntArray(2)
+
+    private fun overBar(): Boolean =
+        barGate?.inBar(cursorState.getX(), cursorState.getY()) == true
 
     private val density = context.resources.displayMetrics.density
     private val vc = ViewConfiguration.get(context)
@@ -49,9 +61,13 @@ class InputController(val context: Context, var targetView: android.view.View, v
         hScroll: Float = 0f
     ): MotionEvent {
         val now = SystemClock.uptimeMillis()
+        // Cursor positions are window coordinates; the target view sits below the top bar.
+        targetView.getLocationInWindow(origin)
+        val lx = (x - origin[0]).coerceIn(0f, maxOf(targetView.width - 1, 0).toFloat())
+        val ly = (y - origin[1]).coerceIn(0f, maxOf(targetView.height - 1, 0).toFloat())
         val coords = MotionEvent.PointerCoords().apply {
-            this.x = x
-            this.y = y
+            this.x = lx
+            this.y = ly
             this.pressure = if (action == MotionEvent.ACTION_HOVER_MOVE || action == MotionEvent.ACTION_SCROLL) 0f else 1f
             this.size = 1f
             if (vScroll != 0f || hScroll != 0f) {
@@ -70,6 +86,7 @@ class InputController(val context: Context, var targetView: android.view.View, v
     fun onFrame() {
         if (hoverDirty && !isDown) {
             hoverDirty = false
+            if (overBar()) return
             val x = cursorState.getX().toFloat()
             val y = cursorState.getY().toFloat()
             val ev = mouseEvent(MotionEvent.ACTION_HOVER_MOVE, x, y, 0, downTime)
@@ -81,7 +98,7 @@ class InputController(val context: Context, var targetView: android.view.View, v
     fun onPointer(px: Float, py: Float) {
         handler.post {
             cursorState.setPosition(px.toInt(), py.toInt())
-            if (!isDown) {
+            if (!isDown && !overBar()) {
                 hoverDirty = false
                 val x = cursorState.getX().toFloat()
                 val y = cursorState.getY().toFloat()
@@ -116,6 +133,15 @@ class InputController(val context: Context, var targetView: android.view.View, v
             val x = cursorState.getX().toFloat()
             val y = cursorState.getY().toFloat()
             val now = SystemClock.uptimeMillis()
+            if (down && !isDown && !barPress && overBar()) {
+                barPress = true
+                return@post
+            }
+            if (!down && barPress) {
+                barPress = false
+                if (overBar()) barGate?.click(x.toInt(), y.toInt())
+                return@post
+            }
             if (down && !isDown) {
                 isDown = true
                 hoverDirty = false
@@ -142,10 +168,13 @@ class InputController(val context: Context, var targetView: android.view.View, v
         }
     }
 
-    fun onScroll(sx: Short, sy: Short) {
+    fun onScroll(sx: Short, sy: Short, edge: Boolean = false) {
         handler.post {
             val x = cursorState.getX().toFloat()
             val y = cursorState.getY().toFloat()
+            // Phone/wheel scrolling over the bar is ignored; holding up at the screen top still
+            // scrolls the page (the cursor sits in the bar there), so edge scrolls pass through.
+            if (!edge && overBar()) return@post
             val vScroll = -sy * density / vf
             val hScroll = sx * density / hf
             val ev = mouseEvent(MotionEvent.ACTION_SCROLL, x, y, 0, downTime, vScroll, hScroll)
@@ -156,6 +185,7 @@ class InputController(val context: Context, var targetView: android.view.View, v
 
     fun onClientChanged(connected: Boolean) {
         handler.post {
+            if (!connected) barPress = false
             if (!connected && isDown) {
                 isDown = false
                 hoverDirty = false

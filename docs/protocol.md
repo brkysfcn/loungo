@@ -47,8 +47,11 @@
 | `adblock` | `on:bool` | Geçerli host için reklam engellemeyi aç/kapat (SitePrefs) *(v1 eki, T32)* |
 | `lite` | `mode:"auto"\|"on"\|"off"` | Hafif görünüm (arka plan bulanıklığını kapatır). TV kaydeder; `hello.lite` güncel değeri bildirir |
 | `clear_data` | — | Çerezler, site depolaması, önbellek, form verisi, geri listesi ve olay kaydı silinir; eşleşme, reklam ayarları ve kaldığınız yerler kalır. TV `{t:"cleared"}` ile yanıt verir |
+| `home` | — | Oynatıcı, tam ekran ve açılır pencereler kapanır, sayfa duraklatılmışsa devam ettirilir ve başlangıç sayfası açılır |
+| `restart` | — | Sayfanın işlemi sonlandırılır ve tarayıcı ekranı başlangıç sayfasıyla yeniden açılır; kayıtlı veriler ve sunucu kalır |
 | `adblock_update` | — | TV hosts listesini arka planda StevenBlack'ten günceller *(v1 eki, T33b)* |
 | `player_cmd` | `a:"play"\|"pause"\|"seek"\|"close"`, `ms?` (seek için mutlak konum) | Native oynatıcı kontrolü *(v1 eki, T39)* |
+| `page_media_cmd` | `a:"toggle"\|"seek"\|"fullscreen"`, `ms?` | Sayfadaki videoyu kontrol et *(v1 eki, VK1)* |
 | `pointer` | `x,y` (0–1 arası oran) | İmleci mutlak konuma taşır. Örnek: bağlantıdan sonra merkeze almak |
 
 ### 📺 → 📱
@@ -64,6 +67,7 @@
 | `fullscreen` | `on:bool` | Tam ekran video |
 | `player` | `on:bool`, `playing:bool`, `pos:ms`, `dur:ms`, `title?` | Native oynatıcı durumu; açıkken 1 Hz ve her değişimde *(v1 eki, T39)* |
 | `media` | `url`, `kind:"hls"\|"dash"\|"mp4"` | Oynatılabilir medya bulundu (Faz 6) |
+| `page_media` | `playing:bool`, `pos:int`, `dur:int` veya `none:true` | Sayfadaki video durumu (sn) *(v1 eki, VK1)* |
 | `err` | `code`, `msg` | Hata |
 
 ## 4. Kurallar
